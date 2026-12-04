@@ -4,23 +4,24 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Unpack
         run: |
-          ls -la
           ZIP=$(ls *.zip | head -1)
-          echo "Using $ZIP"
           unzip -oq "$ZIP"
           ls -la Earshot
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
       - name: Build
         working-directory: Earshot
-        run: chmod +x gradlew && ./gradlew assembleRelease --stacktrace
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          ./gradlew assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: Earshot-apk
           path: Earshot/app/build/outputs/apk/release/*.apk
+          
