@@ -25,7 +25,7 @@ jobs:
         if: failure()
         working-directory: Earshot
         run: |
-          msg=$(grep -E "^e: |error:|What went wrong|Could not" -A4 build.log | head -40 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
+          msg=$(grep -E "^e: |error:|What went wrong|Could not" -A12 build.log | head -60 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
           echo "::error title=Build errors::$msg"
       - uses: actions/upload-artifact@v4
         with:
