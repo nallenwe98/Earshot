@@ -1,0 +1,63 @@
+name: Build APK
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Unpack
+        run: |
+          ZIP=$(ls *.zip | head -1)
+          unzip -oq "$ZIP"
+          ls -la Earshot
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build
+        working-directory: Earshot
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew assembleRelease --stacktrace 2>&1 | tee build.log
+      - name: Show errors
+        if: failure()
+        working-directory: Earshot
+        run: |
+          msg=$(grep -E "^e: |error:|What went wrong|Could not" -A12 build.log | head -60 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
+          echo "::error title=Build errors::$msg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Earshot-phone-apk
+          path: Earshot/app/build/outputs/apk/release/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Earshot-watch-apk
+          path: Earshot/wear/build/outputs/apk/release/*.apk
+      - name: Publish Release for In-App Updates
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        working-directory: Earshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VCODE=$(grep -E "versionCode\s*=" app/build.gradle.kts | head -1 | sed 's/[^0-9]//g')
+          VNAME=$(grep -E "versionName\s*=" app/build.gradle.kts | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          TAG="v${VNAME}"
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          cp "$APK" "Earshot-${TAG}.apk"
+          cat > version.json << JSON
+          {
+            "versionCode": ${VCODE},
+            "versionName": "${VNAME}",
+            "notes": "Release ${TAG}",
+            "apkUrl": "https://github.com/${{ github.repository }}/releases/download/${TAG}/Earshot-${TAG}.apk"
+          }
+          JSON
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "Earshot-${TAG}.apk" version.json --clobber
+          else
+            gh release create "$TAG" "Earshot-${TAG}.apk" version.json --title "Earshot ${TAG}" --notes "versionCode: ${VCODE}"
+          fi
