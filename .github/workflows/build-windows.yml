@@ -1,0 +1,67 @@
+name: Build Windows App
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Earshot-Windows.zip'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Locate Earshot-Windows project
+        id: locate
+        shell: pwsh
+        run: |
+          if (Test-Path "Earshot-Windows.zip") {
+            Expand-Archive -Path "Earshot-Windows.zip" -DestinationPath "." -Force
+          }
+          if (Test-Path "Earshot-Windows/package.json") {
+            echo "dir=Earshot-Windows" >> $env:GITHUB_OUTPUT
+          } else {
+            echo "dir=." >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Install dependencies
+        working-directory: ${{ steps.locate.outputs.dir }}
+        run: npm install
+
+      - name: Build Windows Installer & Portable EXE
+        working-directory: ${{ steps.locate.outputs.dir }}
+        run: npm run build:win
+
+      - name: Read version
+        id: ver
+        working-directory: ${{ steps.locate.outputs.dir }}
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          echo "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Earshot-Windows-v${{ steps.ver.outputs.version }}
+          path: ${{ steps.locate.outputs.dir }}/dist/*.exe
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: win-v${{ steps.ver.outputs.version }}
+          name: Earshot Windows v${{ steps.ver.outputs.version }}
+          files: ${{ steps.locate.outputs.dir }}/dist/*.exe
+          generate_release_notes: true
