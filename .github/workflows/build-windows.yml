@@ -18,50 +18,52 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
         with:
-          node-version: 20
+          distribution: temurin
+          java-version: 21
 
-      - name: Locate Earshot-Windows project
+      - name: Unpack Earshot-Windows.zip
         id: locate
         shell: pwsh
         run: |
           if (Test-Path "Earshot-Windows.zip") {
             Expand-Archive -Path "Earshot-Windows.zip" -DestinationPath "." -Force
           }
-          if (Test-Path "Earshot-Windows/package.json") {
-            echo "dir=Earshot-Windows" >> $env:GITHUB_OUTPUT
+          if (Test-Path "Earshot-Desktop/build.gradle.kts") {
+            echo "dir=Earshot-Desktop" >> $env:GITHUB_OUTPUT
           } else {
             echo "dir=." >> $env:GITHUB_OUTPUT
           }
 
-      - name: Install dependencies
+      - name: Build Windows MSI Installer & Portable App
         working-directory: ${{ steps.locate.outputs.dir }}
-        run: npm install
+        run: .\gradlew.bat packageMsi createDistributable --stacktrace
 
-      - name: Build Windows Installer & Portable EXE
-        working-directory: ${{ steps.locate.outputs.dir }}
-        run: npm run build:win
-
-      - name: Read version
+      - name: Read version & Zip Portable Build
         id: ver
         working-directory: ${{ steps.locate.outputs.dir }}
         shell: pwsh
         run: |
-          $v = (Get-Content package.json | ConvertFrom-Json).version
+          $v = (Select-String -Path build.gradle.kts -Pattern 'packageVersion\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           echo "version=$v" >> $env:GITHUB_OUTPUT
+          Compress-Archive -Path "build/compose/binaries/main/app/Earshot/*" -DestinationPath "build/compose/binaries/main/Earshot-Portable-$v.zip" -Force
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Earshot-Windows-v${{ steps.ver.outputs.version }}
-          path: ${{ steps.locate.outputs.dir }}/dist/*.exe
+          path: |
+            ${{ steps.locate.outputs.dir }}/build/compose/binaries/main/msi/*.msi
+            ${{ steps.locate.outputs.dir }}/build/compose/binaries/main/Earshot-Portable-*.zip
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: win-v${{ steps.ver.outputs.version }}
           name: Earshot Windows v${{ steps.ver.outputs.version }}
-          files: ${{ steps.locate.outputs.dir }}/dist/*.exe
+          files: |
+            ${{ steps.locate.outputs.dir }}/build/compose/binaries/main/msi/*.msi
+            ${{ steps.locate.outputs.dir }}/build/compose/binaries/main/Earshot-Portable-*.zip
           generate_release_notes: true
